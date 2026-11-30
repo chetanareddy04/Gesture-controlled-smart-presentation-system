@@ -3,6 +3,9 @@ import os
 import time
 import math
 import threading
+import subprocess
+import shutil
+from pathlib import Path
 
 import cv2
 import fitz
@@ -256,65 +259,72 @@ class PresentationController:
 
 
 # --------------------------------------------------
-# POWERPOINT TO PDF CONVERSION
+# POWERPOINT TO PDF CONVERSION USING LIBREOFFICE
 # --------------------------------------------------
 
 def powerpoint_to_pdf(file_path, output_folder):
 
-    import comtypes
-    import comtypes.client
+    libreoffice = (
+        shutil.which("libreoffice")
+        or shutil.which("soffice")
+    )
 
-    comtypes.CoInitialize()
+    if not libreoffice:
 
-    powerpoint = None
-    presentation = None
-
-    try:
-
-        powerpoint = comtypes.client.CreateObject(
-            "PowerPoint.Application"
+        raise RuntimeError(
+            "LibreOffice is not installed on the server. "
+            "Please check packages.txt."
         )
 
-        powerpoint.Visible = 1
+    file_name = os.path.splitext(
+        os.path.basename(file_path)
+    )[0]
 
-        file_name = os.path.splitext(
-            os.path.basename(file_path)
-        )[0]
+    pdf_path = os.path.join(
+        output_folder,
+        file_name + ".pdf"
+    )
 
-        pdf_path = os.path.join(
-            output_folder,
-            file_name + ".pdf"
+    profile_path = os.path.join(
+        output_folder,
+        "libreoffice_profile"
+    )
+
+    command = [
+        libreoffice,
+        "--headless",
+        "--nologo",
+        "--nodefault",
+        "--nofirststartwizard",
+        f"-env:UserInstallation={Path(profile_path).as_uri()}",
+        "--convert-to",
+        "pdf",
+        "--outdir",
+        output_folder,
+        os.path.abspath(file_path)
+    ]
+
+    result = subprocess.run(
+        command,
+        capture_output=True,
+        text=True,
+        timeout=120
+    )
+
+    if result.returncode != 0:
+
+        raise RuntimeError(
+            f"PowerPoint conversion failed: {result.stderr}"
         )
 
-        presentation = powerpoint.Presentations.Open(
-            os.path.abspath(file_path),
-            True,
-            False,
-            False
+    if not os.path.exists(pdf_path):
+
+        raise RuntimeError(
+            "PDF was not generated. "
+            f"LibreOffice output: {result.stdout}"
         )
 
-        presentation.SaveAs(
-            os.path.abspath(pdf_path),
-            32
-        )
-
-        if not os.path.exists(pdf_path):
-
-            raise RuntimeError(
-                "PowerPoint PDF conversion failed."
-            )
-
-        return pdf_path
-
-    finally:
-
-        if presentation is not None:
-            presentation.Close()
-
-        if powerpoint is not None:
-            powerpoint.Quit()
-
-        comtypes.CoUninitialize()
+    return pdf_path
 
 
 # --------------------------------------------------
@@ -327,32 +337,36 @@ def pdf_to_images(pdf_path):
 
     slides = []
 
-    for page in document:
+    try:
 
-        pix = page.get_pixmap(
-            matrix=fitz.Matrix(1.5, 1.5),
-            alpha=False
-        )
+        for page in document:
 
-        image = np.frombuffer(
-            pix.samples,
-            dtype=np.uint8
-        )
+            pix = page.get_pixmap(
+                matrix=fitz.Matrix(1.5, 1.5),
+                alpha=False
+            )
 
-        image = image.reshape(
-            pix.height,
-            pix.width,
-            3
-        )
+            image = np.frombuffer(
+                pix.samples,
+                dtype=np.uint8
+            )
 
-        image = cv2.cvtColor(
-            image,
-            cv2.COLOR_RGB2BGR
-        )
+            image = image.reshape(
+                pix.height,
+                pix.width,
+                3
+            )
 
-        slides.append(image)
+            image = cv2.cvtColor(
+                image,
+                cv2.COLOR_RGB2BGR
+            )
 
-    document.close()
+            slides.append(image)
+
+    finally:
+
+        document.close()
 
     return slides
 
@@ -369,7 +383,7 @@ def process_presentation(uploaded_file):
 
         file_path = os.path.join(
             temp_folder,
-            uploaded_file.name
+            os.path.basename(uploaded_file.name)
         )
 
         with open(file_path, "wb") as file:
@@ -742,7 +756,7 @@ def presentation_viewer():
 
 with left_column:
 
-    heading_box(" Presentation Viewer")
+    heading_box("Presentation Viewer")
 
     presentation_viewer()
 
@@ -753,7 +767,7 @@ with left_column:
 
 with right_column:
 
-    heading_box(" Live Webcam")
+    heading_box("Live Webcam")
 
     webrtc_streamer(
         key="gesture-presentation-camera",
@@ -777,3 +791,4 @@ with right_column:
     - 🤏 **Pinch thumb and index:** Draw
     - 🤟 **Index + middle + ring:** Eraser
     """)
+
