@@ -27,7 +27,6 @@ from streamlit_webrtc import (
 
 st.set_page_config(
     page_title="Gesture-Controlled Smart Presentation System",
-    page_icon="🖐️",
     layout="wide"
 )
 
@@ -694,7 +693,7 @@ controller = st.session_state.controller
 # UPLOAD PRESENTATION
 # --------------------------------------------------
 
-heading_box("📂 Upload Your Presentation")
+heading_box(" Upload Your Presentation")
 
 uploaded_file = st.file_uploader(
     "Upload your PPT, PPTX or PDF presentation",
@@ -743,14 +742,14 @@ left_column, right_column = st.columns([1.6, 1])
 
 with left_column:
 
-    heading_box("📽️ Presentation Viewer")
+    heading_box(" Presentation Viewer")
 
     presentation_viewer(controller)
 
 
 with right_column:
 
-    heading_box("📷 Live Webcam")
+    heading_box(" Live Webcam")
 
     webrtc_streamer(
         key="gesture-presentation-camera",
@@ -769,7 +768,7 @@ with right_column:
         "Allow camera access to control your presentation."
     )
 
-    heading_box("🖐️ Gesture Guide")
+    heading_box(" Gesture Guide")
 
     st.markdown("""
     **✋ Open Palm**
