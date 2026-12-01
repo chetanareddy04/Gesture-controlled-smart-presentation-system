@@ -83,6 +83,7 @@ st.markdown("""
 
 
 def heading_box(title):
+
     st.markdown(
         f'<div class="heading-box"><h3>{title}</h3></div>',
         unsafe_allow_html=True
@@ -111,6 +112,7 @@ st.markdown("""
 class PresentationController:
 
     def __init__(self):
+
         self.lock = threading.RLock()
 
         self.slides = []
@@ -133,6 +135,7 @@ class PresentationController:
             ]
 
             self.current_slide = 0
+
             self.pointer = None
             self.cursor_mode = "none"
 
@@ -150,6 +153,7 @@ class PresentationController:
     def set_status(self, gesture, action):
 
         with self.lock:
+
             self.gesture = gesture
             self.action = action
 
@@ -222,6 +226,7 @@ class PresentationController:
 
             x1 = max(0, min(x1, width - 1))
             y1 = max(0, min(y1, height - 1))
+
             x2 = max(0, min(x2, width - 1))
             y2 = max(0, min(y2, height - 1))
 
@@ -251,14 +256,10 @@ class PresentationController:
             x = max(0, min(x, width - 1))
             y = max(0, min(y, height - 1))
 
-            # Larger eraser area
-
-            erase_radius = 55
-
             cv2.circle(
                 annotation,
                 (x, y),
-                erase_radius,
+                55,
                 (0, 0, 0, 0),
                 -1
             )
@@ -427,7 +428,10 @@ def process_presentation(uploaded_file):
         )
 
         with open(file_path, "wb") as file:
-            file.write(uploaded_file.getvalue())
+
+            file.write(
+                uploaded_file.getvalue()
+            )
 
         extension = Path(file_path).suffix.lower()
 
@@ -474,8 +478,6 @@ class GestureProcessor(VideoProcessorBase):
     def draw_status_banner(self, frame, gesture, action):
 
         height, width, _ = frame.shape
-
-        # Dark status background
 
         cv2.rectangle(
             frame,
@@ -539,6 +541,7 @@ class GestureProcessor(VideoProcessorBase):
         if hands:
 
             hand = hands[0]
+
             landmarks = hand["lmList"]
 
             # GREEN LANDMARK DOTS
@@ -568,9 +571,7 @@ class GestureProcessor(VideoProcessorBase):
             x = max(0, min(index[0] / width, 1))
             y = max(0, min(index[1] / height, 1))
 
-            # --------------------------------------
             # OPEN PALM - NEXT SLIDE
-            # --------------------------------------
 
             if fingers == [1, 1, 1, 1, 1]:
 
@@ -587,9 +588,7 @@ class GestureProcessor(VideoProcessorBase):
                     self.controller.next_slide()
                     self.last_action_time = current_time
 
-            # --------------------------------------
-            # INDEX + MIDDLE - POINTER
-            # --------------------------------------
+            # TWO FINGERS - POINTER
 
             elif finger_pose == [1, 1, 0, 0]:
 
@@ -601,9 +600,7 @@ class GestureProcessor(VideoProcessorBase):
 
                 self.controller.set_pointer(x, y)
 
-            # --------------------------------------
-            # INDEX + MIDDLE + RING - ERASER
-            # --------------------------------------
+            # THREE FINGERS - ERASER
 
             elif finger_pose == [1, 1, 1, 0]:
 
@@ -615,9 +612,7 @@ class GestureProcessor(VideoProcessorBase):
 
                 self.controller.erase_at((x, y))
 
-            # --------------------------------------
             # INDEX FINGER ONLY
-            # --------------------------------------
 
             elif finger_pose == [1, 0, 0, 0]:
 
@@ -648,6 +643,7 @@ class GestureProcessor(VideoProcessorBase):
                     if not self.drawing_active:
 
                         self.drawing_active = True
+
                         self.previous_draw_point = (x, y)
 
                     else:
@@ -663,30 +659,15 @@ class GestureProcessor(VideoProcessorBase):
 
                     self.controller.remove_pointer()
 
-                # TRANSITION BETWEEN PINCH AND PREVIOUS
-
                 else:
 
                     gesture = "Index Finger"
                     action = "No Action"
 
-                    if self.drawing_active:
-
-                        if self.previous_draw_point is not None:
-
-                            self.controller.draw_segment(
-                                self.previous_draw_point,
-                                (x, y)
-                            )
-
-                        self.previous_draw_point = None
-                        self.drawing_active = False
+                    self.previous_draw_point = None
+                    self.drawing_active = False
 
                     self.controller.remove_pointer()
-
-            # --------------------------------------
-            # OTHER HAND POSITIONS
-            # --------------------------------------
 
             else:
 
@@ -705,14 +686,14 @@ class GestureProcessor(VideoProcessorBase):
 
             self.controller.remove_pointer()
 
-        # UPDATE GESTURE AND ACTION STATUS
+        # UPDATE STATUS
 
         self.controller.set_status(
             gesture,
             action
         )
 
-        # SHOW GESTURE AND ACTION ON WEBCAM
+        # DISPLAY STATUS ON WEBCAM
 
         self.draw_status_banner(
             frame,
@@ -730,16 +711,41 @@ class GestureProcessor(VideoProcessorBase):
 @st.fragment(run_every=0.5)
 def presentation_viewer(controller):
 
-    (
-        slide,
-        annotation,
-        current_slide,
-        total_slides,
-        pointer,
-        cursor_mode,
-        gesture,
-        action
-    ) = controller.get_state()
+    state = controller.get_state()
+
+    # SUPPORT OLD AND NEW CONTROLLER STATE FORMATS
+
+    if len(state) == 6:
+
+        (
+            slide,
+            annotation,
+            current_slide,
+            total_slides,
+            pointer,
+            action
+        ) = state
+
+        cursor_mode = "pointer" if pointer is not None else "none"
+        gesture = "Gesture detection"
+    
+    elif len(state) == 8:
+
+        (
+            slide,
+            annotation,
+            current_slide,
+            total_slides,
+            pointer,
+            cursor_mode,
+            gesture,
+            action
+        ) = state
+
+    else:
+
+        st.error("Unexpected presentation state format.")
+        return
 
     if slide is None:
 
@@ -768,7 +774,7 @@ def presentation_viewer(controller):
             + annotation_float * alpha
         ).astype(np.uint8)
 
-    # POINTER AND ERASER CURSOR
+    # POINTER AND ERASER
 
     if pointer is not None:
 
@@ -781,8 +787,6 @@ def presentation_viewer(controller):
         py = max(0, min(py, h - 1))
 
         if cursor_mode == "pointer":
-
-            # Larger pointer with visible outline
 
             cv2.circle(
                 slide,
@@ -802,8 +806,6 @@ def presentation_viewer(controller):
 
         elif cursor_mode == "eraser":
 
-            # Larger visible eraser cursor
-
             cv2.circle(
                 slide,
                 (px, py),
@@ -820,18 +822,14 @@ def presentation_viewer(controller):
                 2
             )
 
-    # CONVERT BGR TO RGB
+    # BGR TO RGB
 
     rgb_slide = cv2.cvtColor(
         slide,
         cv2.COLOR_BGR2RGB
     )
 
-    # CREATE PIL IMAGE
-
     pil_slide = Image.fromarray(rgb_slide)
-
-    # DISPLAY ACTUAL SLIDE IMAGE
 
     st.image(
         pil_slide,
@@ -845,8 +843,6 @@ def presentation_viewer(controller):
     st.progress(
         (current_slide + 1) / total_slides
     )
-
-    # CURRENT GESTURE
 
     st.markdown(
         f"**Detected Gesture:** {gesture}"
@@ -862,10 +858,23 @@ def presentation_viewer(controller):
 
 
 # --------------------------------------------------
-# SESSION STATE
+# SESSION STATE - VERSION RESET
 # --------------------------------------------------
 
-if "controller" not in st.session_state:
+APP_VERSION = 3
+
+if (
+    "app_version" not in st.session_state
+    or st.session_state.app_version != APP_VERSION
+):
+
+    st.session_state.controller = PresentationController()
+
+    st.session_state.loaded_file_id = None
+
+    st.session_state.app_version = APP_VERSION
+
+elif "controller" not in st.session_state:
 
     st.session_state.controller = PresentationController()
 
@@ -939,7 +948,7 @@ with right_column:
     heading_box("Live Webcam")
 
     webrtc_streamer(
-        key="gesture-presentation-camera",
+        key="gesture-presentation-camera-v3",
         mode=WebRtcMode.SENDRECV,
         video_processor_factory=lambda: GestureProcessor(
             controller
