@@ -112,11 +112,17 @@ class PresentationController:
 
     def __init__(self):
         self.lock = threading.RLock()
+
         self.slides = []
         self.annotations = []
+
         self.current_slide = 0
+
         self.pointer = None
-        self.action = "Waiting for gesture"
+        self.cursor_mode = "none"
+
+        self.gesture = "Waiting for hand"
+        self.action = "Show your hand to the camera"
 
     def load_slides(self, slides):
 
@@ -128,6 +134,7 @@ class PresentationController:
 
             self.current_slide = 0
             self.pointer = None
+            self.cursor_mode = "none"
 
             self.annotations = [
                 np.zeros(
@@ -137,7 +144,14 @@ class PresentationController:
                 for slide in self.slides
             ]
 
-            self.action = "Presentation loaded"
+            self.gesture = "Presentation Ready"
+            self.action = "Show a hand gesture"
+
+    def set_status(self, gesture, action):
+
+        with self.lock:
+            self.gesture = gesture
+            self.action = action
 
     def next_slide(self):
 
@@ -145,13 +159,17 @@ class PresentationController:
 
             if self.slides:
 
-                self.current_slide = min(
-                    self.current_slide + 1,
-                    len(self.slides) - 1
-                )
+                if self.current_slide < len(self.slides) - 1:
+
+                    self.current_slide += 1
+                    self.action = "Next Slide"
+
+                else:
+
+                    self.action = "Already at Last Slide"
 
                 self.pointer = None
-                self.action = "Next Slide"
+                self.cursor_mode = "none"
 
     def previous_slide(self):
 
@@ -159,25 +177,31 @@ class PresentationController:
 
             if self.slides:
 
-                self.current_slide = max(
-                    self.current_slide - 1,
-                    0
-                )
+                if self.current_slide > 0:
+
+                    self.current_slide -= 1
+                    self.action = "Previous Slide"
+
+                else:
+
+                    self.action = "Already at First Slide"
 
                 self.pointer = None
-                self.action = "Previous Slide"
+                self.cursor_mode = "none"
 
     def set_pointer(self, x, y):
 
         with self.lock:
 
             self.pointer = (x, y)
-            self.action = "Pointer"
+            self.cursor_mode = "pointer"
 
     def remove_pointer(self):
 
         with self.lock:
+
             self.pointer = None
+            self.cursor_mode = "none"
 
     def draw_segment(self, start, end):
 
@@ -206,10 +230,9 @@ class PresentationController:
                 (x1, y1),
                 (x2, y2),
                 (0, 0, 255, 255),
-                5
+                5,
+                cv2.LINE_AA
             )
-
-            self.action = "Drawing"
 
     def erase_at(self, point):
 
@@ -228,15 +251,20 @@ class PresentationController:
             x = max(0, min(x, width - 1))
             y = max(0, min(y, height - 1))
 
+            # Larger eraser area
+
+            erase_radius = 55
+
             cv2.circle(
                 annotation,
                 (x, y),
-                28,
+                erase_radius,
                 (0, 0, 0, 0),
                 -1
             )
 
-            self.action = "Erasing"
+            self.pointer = point
+            self.cursor_mode = "eraser"
 
     def get_state(self):
 
@@ -264,6 +292,8 @@ class PresentationController:
                 current_slide,
                 total_slides,
                 self.pointer,
+                self.cursor_mode,
+                self.gesture,
                 self.action
             )
 
@@ -437,8 +467,45 @@ class GestureProcessor(VideoProcessorBase):
         )
 
         self.last_action_time = 0
+
         self.previous_draw_point = None
         self.drawing_active = False
+
+    def draw_status_banner(self, frame, gesture, action):
+
+        height, width, _ = frame.shape
+
+        # Dark status background
+
+        cv2.rectangle(
+            frame,
+            (0, 0),
+            (width, 85),
+            (23, 37, 84),
+            -1
+        )
+
+        cv2.putText(
+            frame,
+            f"GESTURE: {gesture}",
+            (15, 32),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.65,
+            (255, 255, 255),
+            2,
+            cv2.LINE_AA
+        )
+
+        cv2.putText(
+            frame,
+            f"ACTION: {action}",
+            (15, 65),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.65,
+            (100, 255, 150),
+            2,
+            cv2.LINE_AA
+        )
 
     def recv(self, frame):
 
@@ -465,6 +532,9 @@ class GestureProcessor(VideoProcessorBase):
         )
 
         current_time = time.time()
+
+        gesture = "No Hand Detected"
+        action = "Show your hand to the camera"
 
         if hands:
 
@@ -498,43 +568,65 @@ class GestureProcessor(VideoProcessorBase):
             x = max(0, min(index[0] / width, 1))
             y = max(0, min(index[1] / height, 1))
 
-            # NEXT SLIDE: OPEN PALM
+            # --------------------------------------
+            # OPEN PALM - NEXT SLIDE
+            # --------------------------------------
 
             if fingers == [1, 1, 1, 1, 1]:
 
+                gesture = "Open Palm"
+                action = "Next Slide"
+
                 self.previous_draw_point = None
                 self.drawing_active = False
+
+                self.controller.remove_pointer()
 
                 if current_time - self.last_action_time > 0.9:
 
                     self.controller.next_slide()
                     self.last_action_time = current_time
 
-            # POINTER: INDEX + MIDDLE
+            # --------------------------------------
+            # INDEX + MIDDLE - POINTER
+            # --------------------------------------
 
             elif finger_pose == [1, 1, 0, 0]:
+
+                gesture = "Two Fingers"
+                action = "Moving Pointer"
 
                 self.previous_draw_point = None
                 self.drawing_active = False
 
                 self.controller.set_pointer(x, y)
 
-            # ERASER: INDEX + MIDDLE + RING
+            # --------------------------------------
+            # INDEX + MIDDLE + RING - ERASER
+            # --------------------------------------
 
             elif finger_pose == [1, 1, 1, 0]:
+
+                gesture = "Three Fingers"
+                action = "Erasing Annotations"
 
                 self.previous_draw_point = None
                 self.drawing_active = False
 
                 self.controller.erase_at((x, y))
 
+            # --------------------------------------
             # INDEX FINGER ONLY
+            # --------------------------------------
 
             elif finger_pose == [1, 0, 0, 0]:
 
                 # PREVIOUS SLIDE
 
                 if distance >= 40:
+
+                    gesture = "Index Finger + Thumb Apart"
+                    action = "Previous Slide"
 
                     self.previous_draw_point = None
                     self.drawing_active = False
@@ -546,9 +638,12 @@ class GestureProcessor(VideoProcessorBase):
                         self.controller.previous_slide()
                         self.last_action_time = current_time
 
-                # DRAWING
+                # PINCH - DRAW
 
                 elif distance < 25:
+
+                    gesture = "Pinch"
+                    action = "Drawing on Slide"
 
                     if not self.drawing_active:
 
@@ -568,7 +663,12 @@ class GestureProcessor(VideoProcessorBase):
 
                     self.controller.remove_pointer()
 
+                # TRANSITION BETWEEN PINCH AND PREVIOUS
+
                 else:
+
+                    gesture = "Index Finger"
+                    action = "No Action"
 
                     if self.drawing_active:
 
@@ -579,13 +679,19 @@ class GestureProcessor(VideoProcessorBase):
                                 (x, y)
                             )
 
-                        self.previous_draw_point = (x, y)
-
-                    else:
-
                         self.previous_draw_point = None
+                        self.drawing_active = False
+
+                    self.controller.remove_pointer()
+
+            # --------------------------------------
+            # OTHER HAND POSITIONS
+            # --------------------------------------
 
             else:
+
+                gesture = "Unrecognized Gesture"
+                action = "No Action"
 
                 self.previous_draw_point = None
                 self.drawing_active = False
@@ -598,6 +704,21 @@ class GestureProcessor(VideoProcessorBase):
             self.drawing_active = False
 
             self.controller.remove_pointer()
+
+        # UPDATE GESTURE AND ACTION STATUS
+
+        self.controller.set_status(
+            gesture,
+            action
+        )
+
+        # SHOW GESTURE AND ACTION ON WEBCAM
+
+        self.draw_status_banner(
+            frame,
+            gesture,
+            action
+        )
 
         return frame
 
@@ -615,6 +736,8 @@ def presentation_viewer(controller):
         current_slide,
         total_slides,
         pointer,
+        cursor_mode,
+        gesture,
         action
     ) = controller.get_state()
 
@@ -645,7 +768,7 @@ def presentation_viewer(controller):
             + annotation_float * alpha
         ).astype(np.uint8)
 
-    # POINTER
+    # POINTER AND ERASER CURSOR
 
     if pointer is not None:
 
@@ -657,13 +780,45 @@ def presentation_viewer(controller):
         px = max(0, min(px, w - 1))
         py = max(0, min(py, h - 1))
 
-        cv2.circle(
-            slide,
-            (px, py),
-            10,
-            (0, 255, 0),
-            -1
-        )
+        if cursor_mode == "pointer":
+
+            # Larger pointer with visible outline
+
+            cv2.circle(
+                slide,
+                (px, py),
+                25,
+                (0, 0, 0),
+                3
+            )
+
+            cv2.circle(
+                slide,
+                (px, py),
+                21,
+                (0, 255, 0),
+                -1
+            )
+
+        elif cursor_mode == "eraser":
+
+            # Larger visible eraser cursor
+
+            cv2.circle(
+                slide,
+                (px, py),
+                55,
+                (0, 0, 255),
+                4
+            )
+
+            cv2.circle(
+                slide,
+                (px, py),
+                51,
+                (255, 255, 255),
+                2
+            )
 
     # CONVERT BGR TO RGB
 
@@ -672,7 +827,7 @@ def presentation_viewer(controller):
         cv2.COLOR_BGR2RGB
     )
 
-    # CREATE PIL IMAGE FOR STREAMLIT
+    # CREATE PIL IMAGE
 
     pil_slide = Image.fromarray(rgb_slide)
 
@@ -691,8 +846,14 @@ def presentation_viewer(controller):
         (current_slide + 1) / total_slides
     )
 
-    st.caption(
-        f"Current gesture: {action}"
+    # CURRENT GESTURE
+
+    st.markdown(
+        f"**Detected Gesture:** {gesture}"
+    )
+
+    st.markdown(
+        f"**Action:** {action}"
     )
 
     st.caption(
@@ -719,7 +880,7 @@ controller = st.session_state.controller
 # UPLOAD PRESENTATION
 # --------------------------------------------------
 
-heading_box(" Upload Your Presentation")
+heading_box("Upload Your Presentation")
 
 uploaded_file = st.file_uploader(
     "Upload your PPT, PPTX or PDF presentation",
@@ -768,14 +929,14 @@ left_column, right_column = st.columns([1.6, 1])
 
 with left_column:
 
-    heading_box(" Presentation Viewer")
+    heading_box("Presentation Viewer")
 
     presentation_viewer(controller)
 
 
 with right_column:
 
-    heading_box(" Live Webcam")
+    heading_box("Live Webcam")
 
     webrtc_streamer(
         key="gesture-presentation-camera",
@@ -803,18 +964,19 @@ with right_column:
 
     **☝️ Index Finger + Thumb Apart**
 
-    Move to the previous slide.
+    Keep only your index finger raised and move your thumb away to go to the previous slide.
 
     **🤏 Pinch**
 
-    Bring your index finger and thumb together to draw.
+    Bring your index finger and thumb together to draw on the slide.
 
     **✌️ Index + Middle Finger**
 
-    Move your index finger to control the pointer.
+    Move your hand to control the larger green pointer.
 
     **🤟 Index + Middle + Ring Finger**
 
-    Move your hand to erase annotations.
+    Move your hand to erase annotations using the larger eraser.
     """)
+
 
