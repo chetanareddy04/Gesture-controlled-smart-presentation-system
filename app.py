@@ -680,7 +680,7 @@ def presentation_viewer(controller):
 
     st.image(
         pil_slide,
-        use_container_width=True
+        width="stretch"
     )
 
     st.write(
