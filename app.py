@@ -22,9 +22,9 @@ from streamlit_webrtc import (
 )
 
 
-# --------------------------------------------------
+# ==================================================
 # PAGE CONFIGURATION
-# --------------------------------------------------
+# ==================================================
 
 st.set_page_config(
     page_title="Gesture-Controlled Smart Presentation System",
@@ -32,9 +32,9 @@ st.set_page_config(
 )
 
 
-# --------------------------------------------------
+# ==================================================
 # CUSTOM CSS
-# --------------------------------------------------
+# ==================================================
 
 st.markdown("""
 <style>
@@ -85,9 +85,9 @@ def heading_box(title):
     )
 
 
-# --------------------------------------------------
+# ==================================================
 # MAIN TITLE
-# --------------------------------------------------
+# ==================================================
 
 st.markdown("""
 <div class="title-box">
@@ -100,19 +100,17 @@ st.markdown("""
 """, unsafe_allow_html=True)
 
 
-# --------------------------------------------------
+# ==================================================
 # PRESENTATION CONTROLLER
-# --------------------------------------------------
+# ==================================================
 
 class PresentationController:
 
     def __init__(self):
-
         self.lock = threading.RLock()
 
         self.slides = []
         self.annotations = []
-
         self.current_slide = 0
 
         self.pointer = None
@@ -122,13 +120,8 @@ class PresentationController:
         self.action = "Show your hand to the camera"
 
     def load_slides(self, slides):
-
         with self.lock:
-
-            self.slides = [
-                slide.copy() for slide in slides
-            ]
-
+            self.slides = [slide.copy() for slide in slides]
             self.current_slide = 0
 
             self.pointer = None
@@ -146,81 +139,59 @@ class PresentationController:
             self.action = "Show a hand gesture"
 
     def set_status(self, gesture, action):
-
         with self.lock:
             self.gesture = gesture
             self.action = action
 
     def next_slide(self):
-
         with self.lock:
-
             if self.slides:
-
                 if self.current_slide < len(self.slides) - 1:
-
                     self.current_slide += 1
                     self.action = "Next Slide"
-
                 else:
-
                     self.action = "Already at Last Slide"
 
                 self.pointer = None
                 self.cursor_mode = "none"
 
     def previous_slide(self):
-
         with self.lock:
-
             if self.slides:
-
                 if self.current_slide > 0:
-
                     self.current_slide -= 1
                     self.action = "Previous Slide"
-
                 else:
-
                     self.action = "Already at First Slide"
 
                 self.pointer = None
                 self.cursor_mode = "none"
 
     def set_pointer(self, x, y):
-
         with self.lock:
-
             self.pointer = (x, y)
             self.cursor_mode = "pointer"
 
     def remove_pointer(self):
-
         with self.lock:
-
             self.pointer = None
             self.cursor_mode = "none"
 
     def draw_segment(self, start, end):
-
         with self.lock:
-
             if not self.slides:
                 return
 
             annotation = self.annotations[self.current_slide]
-
             height, width = annotation.shape[:2]
 
             x1 = int(start[0] * width)
             y1 = int(start[1] * height)
-
             x2 = int(end[0] * width)
             y2 = int(end[1] * height)
 
             x1 = max(0, min(x1, width - 1))
             y1 = max(0, min(y1, height - 1))
-
             x2 = max(0, min(x2, width - 1))
             y2 = max(0, min(y2, height - 1))
 
@@ -234,14 +205,11 @@ class PresentationController:
             )
 
     def erase_at(self, point):
-
         with self.lock:
-
             if not self.slides:
                 return
 
             annotation = self.annotations[self.current_slide]
-
             height, width = annotation.shape[:2]
 
             x = int(point[0] * width)
@@ -262,22 +230,14 @@ class PresentationController:
             self.cursor_mode = "eraser"
 
     def get_state(self):
-
         with self.lock:
-
             total_slides = len(self.slides)
             current_slide = self.current_slide
 
             if total_slides > 0:
-
                 slide = self.slides[current_slide].copy()
-
-                annotation = (
-                    self.annotations[current_slide].copy()
-                )
-
+                annotation = self.annotations[current_slide].copy()
             else:
-
                 slide = None
                 annotation = None
 
@@ -293,9 +253,9 @@ class PresentationController:
             )
 
 
-# --------------------------------------------------
+# ==================================================
 # POWERPOINT TO PDF
-# --------------------------------------------------
+# ==================================================
 
 def powerpoint_to_pdf(file_path, output_folder):
 
@@ -305,10 +265,8 @@ def powerpoint_to_pdf(file_path, output_folder):
     )
 
     if not libreoffice:
-
         raise RuntimeError(
-            "LibreOffice is not installed. "
-            "Check packages.txt."
+            "LibreOffice is not installed. Check packages.txt."
         )
 
     profile_folder = os.path.join(
@@ -340,7 +298,6 @@ def powerpoint_to_pdf(file_path, output_folder):
     )
 
     if not os.path.exists(pdf_path):
-
         raise RuntimeError(
             "PowerPoint conversion failed: "
             + result.stderr[-1000:]
@@ -349,20 +306,17 @@ def powerpoint_to_pdf(file_path, output_folder):
     return pdf_path
 
 
-# --------------------------------------------------
+# ==================================================
 # PDF TO SLIDE IMAGES
-# --------------------------------------------------
+# ==================================================
 
 def pdf_to_images(pdf_path):
 
     slides = []
-
     document = fitz.open(pdf_path)
 
     try:
-
         for page in document:
-
             pix = page.get_pixmap(
                 matrix=fitz.Matrix(2, 2),
                 alpha=False
@@ -380,14 +334,11 @@ def pdf_to_images(pdf_path):
             )
 
             if pix.n == 4:
-
                 image = cv2.cvtColor(
                     image,
                     cv2.COLOR_RGBA2BGR
                 )
-
             else:
-
                 image = cv2.cvtColor(
                     image,
                     cv2.COLOR_RGB2BGR
@@ -396,21 +347,17 @@ def pdf_to_images(pdf_path):
             slides.append(image.copy())
 
     finally:
-
         document.close()
 
     if not slides:
-
-        raise RuntimeError(
-            "No slide images were extracted."
-        )
+        raise RuntimeError("No slide images were extracted.")
 
     return slides
 
 
-# --------------------------------------------------
+# ==================================================
 # PROCESS PRESENTATION
-# --------------------------------------------------
+# ==================================================
 
 def process_presentation(uploaded_file):
 
@@ -427,18 +374,15 @@ def process_presentation(uploaded_file):
         extension = Path(file_path).suffix.lower()
 
         if extension in [".ppt", ".pptx"]:
-
             pdf_path = powerpoint_to_pdf(
                 file_path,
                 temp_folder
             )
 
         elif extension == ".pdf":
-
             pdf_path = file_path
 
         else:
-
             raise ValueError(
                 "Upload a PPT, PPTX or PDF file."
             )
@@ -446,9 +390,9 @@ def process_presentation(uploaded_file):
         return pdf_to_images(pdf_path)
 
 
-# --------------------------------------------------
+# ==================================================
 # GESTURE PROCESSOR
-# --------------------------------------------------
+# ==================================================
 
 class GestureProcessor(VideoProcessorBase):
 
@@ -464,11 +408,9 @@ class GestureProcessor(VideoProcessorBase):
         self.previous_draw_point = None
         self.drawing_active = False
 
-        # Open Palm detection stability
         self.open_palm_frames = 0
         self.open_palm_active = False
 
-        # Previous slide protection
         self.previous_gesture_active = False
 
     def draw_status_banner(self, frame, gesture, action):
@@ -507,10 +449,7 @@ class GestureProcessor(VideoProcessorBase):
 
     def recv(self, frame):
 
-        image = frame.to_ndarray(
-            format="bgr24"
-        )
-
+        image = frame.to_ndarray(format="bgr24")
         image = cv2.flip(image, 1)
 
         image = self.process(image)
@@ -537,12 +476,8 @@ class GestureProcessor(VideoProcessorBase):
             hand = hands[0]
             landmarks = hand["lmList"]
 
-            # ----------------------------------
-            # DRAW GREEN LANDMARK DOTS
-            # ----------------------------------
-
+            # Draw green landmark dots
             for point in landmarks:
-
                 cv2.circle(
                     frame,
                     (point[0], point[1]),
@@ -552,7 +487,6 @@ class GestureProcessor(VideoProcessorBase):
                 )
 
             fingers = self.detector.fingersUp(hand)
-
             finger_pose = fingers[1:]
 
             thumb = landmarks[4]
@@ -566,17 +500,17 @@ class GestureProcessor(VideoProcessorBase):
             x = max(0, min(index[0] / width, 1))
             y = max(0, min(index[1] / height, 1))
 
-            # ----------------------------------
+            # --------------------------------------
             # LANDMARK-BASED OPEN PALM DETECTION
-            # ----------------------------------
+            # --------------------------------------
 
             wrist = landmarks[0]
 
             finger_pairs = [
-                (8, 6),     # Index
-                (12, 10),   # Middle
-                (16, 14),   # Ring
-                (20, 18)    # Pinky
+                (8, 6),
+                (12, 10),
+                (16, 14),
+                (20, 18)
             ]
 
             extended_fingers = []
@@ -600,19 +534,15 @@ class GestureProcessor(VideoProcessorBase):
             is_open_palm = all(extended_fingers)
 
             if is_open_palm:
-
                 self.open_palm_frames += 1
-
             else:
-
                 self.open_palm_frames = 0
 
-            # Require consecutive frames for stability
             is_open_palm = self.open_palm_frames >= 3
 
-            # ----------------------------------
+            # --------------------------------------
             # OPEN PALM - NEXT SLIDE
-            # ----------------------------------
+            # --------------------------------------
 
             if is_open_palm:
 
@@ -626,9 +556,7 @@ class GestureProcessor(VideoProcessorBase):
                 self.controller.remove_pointer()
 
                 if not self.open_palm_active:
-
                     self.open_palm_active = True
-
                     self.controller.next_slide()
 
             else:
@@ -646,7 +574,6 @@ class GestureProcessor(VideoProcessorBase):
 
                     self.previous_draw_point = None
                     self.drawing_active = False
-
                     self.previous_gesture_active = False
 
                     self.controller.set_pointer(x, y)
@@ -662,7 +589,6 @@ class GestureProcessor(VideoProcessorBase):
 
                     self.previous_draw_point = None
                     self.drawing_active = False
-
                     self.previous_gesture_active = False
 
                     self.controller.erase_at((x, y))
@@ -684,9 +610,7 @@ class GestureProcessor(VideoProcessorBase):
                         self.controller.remove_pointer()
 
                         if not self.previous_gesture_active:
-
                             self.previous_gesture_active = True
-
                             self.controller.previous_slide()
 
                     elif distance < 25:
@@ -697,14 +621,11 @@ class GestureProcessor(VideoProcessorBase):
                         self.previous_gesture_active = False
 
                         if not self.drawing_active:
-
                             self.drawing_active = True
                             self.previous_draw_point = (x, y)
 
                         else:
-
                             if self.previous_draw_point is not None:
-
                                 self.controller.draw_segment(
                                     self.previous_draw_point,
                                     (x, y)
@@ -732,7 +653,6 @@ class GestureProcessor(VideoProcessorBase):
                     action = "No Action"
 
                     self.previous_gesture_active = False
-
                     self.previous_draw_point = None
                     self.drawing_active = False
 
@@ -750,15 +670,13 @@ class GestureProcessor(VideoProcessorBase):
 
             self.controller.remove_pointer()
 
-        # ----------------------------------
-        # UPDATE GESTURE AND ACTION
-        # ----------------------------------
-
+        # Update status
         self.controller.set_status(
             gesture,
             action
         )
 
+        # Display status on webcam
         self.draw_status_banner(
             frame,
             gesture,
@@ -768,9 +686,9 @@ class GestureProcessor(VideoProcessorBase):
         return frame
 
 
-# --------------------------------------------------
+# ==================================================
 # PRESENTATION VIEWER
-# --------------------------------------------------
+# ==================================================
 
 @st.fragment(run_every=0.5)
 def presentation_viewer(controller):
@@ -808,22 +726,16 @@ def presentation_viewer(controller):
         ) = state
 
     else:
-
         st.error("Unexpected presentation state format.")
         return
 
     if slide is None:
-
         st.info(
             "Upload a presentation to view your slides here."
         )
-
         return
 
-    # ----------------------------------
-    # APPLY TRANSPARENT ANNOTATIONS
-    # ----------------------------------
-
+    # Apply transparent annotations
     if annotation is not None:
 
         alpha = (
@@ -841,10 +753,7 @@ def presentation_viewer(controller):
             + annotation_float * alpha
         ).astype(np.uint8)
 
-    # ----------------------------------
-    # POINTER AND ERASER
-    # ----------------------------------
-
+    # Pointer and eraser
     if pointer is not None:
 
         h, w = slide.shape[:2]
@@ -911,20 +820,15 @@ def presentation_viewer(controller):
         (current_slide + 1) / total_slides
     )
 
-    st.markdown(
-        f"**Detected Gesture:** {gesture}"
-    )
-
-    st.markdown(
-        f"**Action:** {action}"
-    )
+    st.markdown(f"**Detected Gesture:** {gesture}")
+    st.markdown(f"**Action:** {action}")
 
 
-# --------------------------------------------------
+# ==================================================
 # SESSION STATE
-# --------------------------------------------------
+# ==================================================
 
-APP_VERSION = 5
+APP_VERSION = 6
 
 if (
     "app_version" not in st.session_state
@@ -932,9 +836,7 @@ if (
 ):
 
     st.session_state.controller = PresentationController()
-
     st.session_state.loaded_file_id = None
-
     st.session_state.app_version = APP_VERSION
 
 elif "controller" not in st.session_state:
@@ -942,15 +844,14 @@ elif "controller" not in st.session_state:
     st.session_state.controller = PresentationController()
 
 if "loaded_file_id" not in st.session_state:
-
     st.session_state.loaded_file_id = None
 
 controller = st.session_state.controller
 
 
-# --------------------------------------------------
+# ==================================================
 # UPLOAD PRESENTATION
-# --------------------------------------------------
+# ==================================================
 
 heading_box("Upload Your Presentation")
 
@@ -962,7 +863,6 @@ uploaded_file = st.file_uploader(
 if uploaded_file is not None:
 
     file_bytes = uploaded_file.getvalue()
-
     file_id = hashlib.md5(file_bytes).hexdigest()
 
     if st.session_state.loaded_file_id != file_id:
@@ -993,9 +893,9 @@ if uploaded_file is not None:
             st.session_state.loaded_file_id = None
 
 
-# --------------------------------------------------
-# VIEWER AND WEBCAM
-# --------------------------------------------------
+# ==================================================
+# PRESENTATION AND WEBCAM
+# ==================================================
 
 left_column, right_column = st.columns([1.6, 1])
 
@@ -1011,7 +911,7 @@ with right_column:
     heading_box("Live Webcam")
 
     webrtc_streamer(
-        key="gesture-presentation-camera-v5",
+        key="gesture-presentation-camera-v6",
         mode=WebRtcMode.SENDRECV,
         video_processor_factory=lambda: GestureProcessor(
             controller
@@ -1027,22 +927,27 @@ with right_column:
         "Allow camera access to control your presentation."
     )
 
- st.markdown("""
-### ✋ Open Palm
-Show your open palm to move to the next slide.
+    # ----------------------------------------------
+    # GESTURE GUIDE WITH EMOJIS
+    # ----------------------------------------------
 
-### ☝️ Index Finger + Thumb Apart
-Move to the previous slide.
+    heading_box("Gesture Guide")
 
-### 🤏 Pinch
-Draw on the presentation.
+    st.markdown("""
+    ### ✋ Open Palm
+    Show your open palm to move to the next slide.
 
-### ✌️ Two Fingers
-Control the green pointer.
+    ### ☝️ Index Finger 
+    Move to the previous slide.
 
-### 🤟 Three Fingers
-Erase annotations.
-""")
+    ### 🤏 Pinch
+    Draw on the presentation.
 
+    ### ✌️ Index + Middle Fingers Raised
+    control the  pointer.
+
+    ### 🤟 Index + Middle + Ring Fingers Raised
+    Erase annotations.
+    """)
 
 
