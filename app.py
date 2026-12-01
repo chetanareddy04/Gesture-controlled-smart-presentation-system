@@ -74,10 +74,6 @@ st.markdown("""
     font-size: 19px;
     margin: 0;
 }
-
-.stApp p, .stApp label {
-    color: #1e293b;
-}
 </style>
 """, unsafe_allow_html=True)
 
@@ -465,15 +461,14 @@ class GestureProcessor(VideoProcessorBase):
             maxHands=1
         )
 
-        self.last_action_time = 0
-
         self.previous_draw_point = None
         self.drawing_active = False
 
-        # Open palm trigger protection
+        # Open Palm detection stability
+        self.open_palm_frames = 0
         self.open_palm_active = False
 
-        # Previous slide trigger protection
+        # Previous slide protection
         self.previous_gesture_active = False
 
     def draw_status_banner(self, frame, gesture, action):
@@ -534,8 +529,6 @@ class GestureProcessor(VideoProcessorBase):
             draw=False
         )
 
-        current_time = time.time()
-
         gesture = "No Hand Detected"
         action = "Show your hand to the camera"
 
@@ -544,7 +537,9 @@ class GestureProcessor(VideoProcessorBase):
             hand = hands[0]
             landmarks = hand["lmList"]
 
-            # GREEN LANDMARK DOTS
+            # ----------------------------------
+            # DRAW GREEN LANDMARK DOTS
+            # ----------------------------------
 
             for point in landmarks:
 
@@ -571,18 +566,53 @@ class GestureProcessor(VideoProcessorBase):
             x = max(0, min(index[0] / width, 1))
             y = max(0, min(index[1] / height, 1))
 
-            # --------------------------------------
+            # ----------------------------------
+            # LANDMARK-BASED OPEN PALM DETECTION
+            # ----------------------------------
+
+            wrist = landmarks[0]
+
+            finger_pairs = [
+                (8, 6),     # Index
+                (12, 10),   # Middle
+                (16, 14),   # Ring
+                (20, 18)    # Pinky
+            ]
+
+            extended_fingers = []
+
+            for tip_id, pip_id in finger_pairs:
+
+                tip_distance = math.dist(
+                    wrist[:2],
+                    landmarks[tip_id][:2]
+                )
+
+                pip_distance = math.dist(
+                    wrist[:2],
+                    landmarks[pip_id][:2]
+                )
+
+                extended_fingers.append(
+                    tip_distance > pip_distance * 1.08
+                )
+
+            is_open_palm = all(extended_fingers)
+
+            if is_open_palm:
+
+                self.open_palm_frames += 1
+
+            else:
+
+                self.open_palm_frames = 0
+
+            # Require consecutive frames for stability
+            is_open_palm = self.open_palm_frames >= 3
+
+            # ----------------------------------
             # OPEN PALM - NEXT SLIDE
-            # --------------------------------------
-
-            # Require all five fingers extended.
-            # The thumb is evaluated separately by cvzone.
-
-            is_open_palm = (
-                len(fingers) == 5
-                and fingers[0] == 1
-                and fingers[1:] == [1, 1, 1, 1]
-            )
+            # ----------------------------------
 
             if is_open_palm:
 
@@ -591,12 +621,9 @@ class GestureProcessor(VideoProcessorBase):
 
                 self.previous_draw_point = None
                 self.drawing_active = False
-
                 self.previous_gesture_active = False
 
                 self.controller.remove_pointer()
-
-                # Trigger only once per open-palm hold
 
                 if not self.open_palm_active:
 
@@ -646,8 +673,6 @@ class GestureProcessor(VideoProcessorBase):
 
                 elif finger_pose == [1, 0, 0, 0]:
 
-                    # PREVIOUS SLIDE
-
                     if distance >= 40:
 
                         gesture = "Index + Thumb Apart"
@@ -663,8 +688,6 @@ class GestureProcessor(VideoProcessorBase):
                             self.previous_gesture_active = True
 
                             self.controller.previous_slide()
-
-                    # PINCH - DRAW
 
                     elif distance < 25:
 
@@ -717,7 +740,9 @@ class GestureProcessor(VideoProcessorBase):
 
         else:
 
+            self.open_palm_frames = 0
             self.open_palm_active = False
+
             self.previous_gesture_active = False
 
             self.previous_draw_point = None
@@ -725,14 +750,14 @@ class GestureProcessor(VideoProcessorBase):
 
             self.controller.remove_pointer()
 
-        # UPDATE STATUS
+        # ----------------------------------
+        # UPDATE GESTURE AND ACTION
+        # ----------------------------------
 
         self.controller.set_status(
             gesture,
             action
         )
-
-        # DISPLAY GESTURE AND ACTION ON WEBCAM
 
         self.draw_status_banner(
             frame,
@@ -751,8 +776,6 @@ class GestureProcessor(VideoProcessorBase):
 def presentation_viewer(controller):
 
     state = controller.get_state()
-
-    # SUPPORT OLD AND NEW CONTROLLER FORMATS
 
     if len(state) == 6:
 
@@ -797,7 +820,9 @@ def presentation_viewer(controller):
 
         return
 
+    # ----------------------------------
     # APPLY TRANSPARENT ANNOTATIONS
+    # ----------------------------------
 
     if annotation is not None:
 
@@ -816,7 +841,9 @@ def presentation_viewer(controller):
             + annotation_float * alpha
         ).astype(np.uint8)
 
+    # ----------------------------------
     # POINTER AND ERASER
+    # ----------------------------------
 
     if pointer is not None:
 
@@ -864,16 +891,12 @@ def presentation_viewer(controller):
                 2
             )
 
-    # BGR TO RGB
-
     rgb_slide = cv2.cvtColor(
         slide,
         cv2.COLOR_BGR2RGB
     )
 
     pil_slide = Image.fromarray(rgb_slide)
-
-    # DISPLAY SLIDE
 
     st.image(
         pil_slide,
@@ -896,16 +919,12 @@ def presentation_viewer(controller):
         f"**Action:** {action}"
     )
 
-    st.caption(
-        f"Slide image size: {pil_slide.width} × {pil_slide.height}"
-    )
-
 
 # --------------------------------------------------
-# SESSION STATE - VERSION RESET
+# SESSION STATE
 # --------------------------------------------------
 
-APP_VERSION = 4
+APP_VERSION = 5
 
 if (
     "app_version" not in st.session_state
@@ -992,7 +1011,7 @@ with right_column:
     heading_box("Live Webcam")
 
     webrtc_streamer(
-        key="gesture-presentation-camera-v4",
+        key="gesture-presentation-camera-v5",
         mode=WebRtcMode.SENDRECV,
         video_processor_factory=lambda: GestureProcessor(
             controller
@@ -1008,29 +1027,22 @@ with right_column:
         "Allow camera access to control your presentation."
     )
 
-    heading_box("🖐️ Gesture Guide")
+ st.markdown("""
+### ✋ Open Palm
+Show your open palm to move to the next slide.
 
-    st.markdown("""
-    **✋ Open Palm**
+### ☝️ Index Finger + Thumb Apart
+Move to the previous slide.
 
-    Show all five fingers clearly to move to the next slide.
+### 🤏 Pinch
+Draw on the presentation.
 
-    **☝️ Index Finger + Thumb Apart**
+### ✌️ Two Fingers
+Control the green pointer.
 
-    Keep only your index finger raised and move your thumb away to go to the previous slide.
-
-    **🤏 Pinch**
-
-    Bring your index finger and thumb together to draw on the slide.
-
-    **✌️ Index + Middle Finger**
-
-    Move your hand to control the larger green pointer.
-
-    **🤟 Index + Middle + Ring Finger**
-
-    Move your hand to erase annotations using the larger eraser.
-    """)
+### 🤟 Three Fingers
+Erase annotations.
+""")
 
 
 
