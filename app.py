@@ -83,7 +83,6 @@ st.markdown("""
 
 
 def heading_box(title):
-
     st.markdown(
         f'<div class="heading-box"><h3>{title}</h3></div>',
         unsafe_allow_html=True
@@ -153,7 +152,6 @@ class PresentationController:
     def set_status(self, gesture, action):
 
         with self.lock:
-
             self.gesture = gesture
             self.action = action
 
@@ -428,10 +426,7 @@ def process_presentation(uploaded_file):
         )
 
         with open(file_path, "wb") as file:
-
-            file.write(
-                uploaded_file.getvalue()
-            )
+            file.write(uploaded_file.getvalue())
 
         extension = Path(file_path).suffix.lower()
 
@@ -474,6 +469,12 @@ class GestureProcessor(VideoProcessorBase):
 
         self.previous_draw_point = None
         self.drawing_active = False
+
+        # Open palm trigger protection
+        self.open_palm_active = False
+
+        # Previous slide trigger protection
+        self.previous_gesture_active = False
 
     def draw_status_banner(self, frame, gesture, action):
 
@@ -541,7 +542,6 @@ class GestureProcessor(VideoProcessorBase):
         if hands:
 
             hand = hands[0]
-
             landmarks = hand["lmList"]
 
             # GREEN LANDMARK DOTS
@@ -571,115 +571,154 @@ class GestureProcessor(VideoProcessorBase):
             x = max(0, min(index[0] / width, 1))
             y = max(0, min(index[1] / height, 1))
 
+            # --------------------------------------
             # OPEN PALM - NEXT SLIDE
+            # --------------------------------------
 
-            if fingers == [1, 1, 1, 1, 1]:
+            # Require all five fingers extended.
+            # The thumb is evaluated separately by cvzone.
 
-                gesture = "Open Palm"
-                action = "Next Slide"
+            is_open_palm = (
+                len(fingers) == 5
+                and fingers[0] == 1
+                and fingers[1:] == [1, 1, 1, 1]
+            )
+
+            if is_open_palm:
+
+                gesture = "OPEN PALM DETECTED"
+                action = "MOVING TO NEXT SLIDE"
 
                 self.previous_draw_point = None
                 self.drawing_active = False
+
+                self.previous_gesture_active = False
 
                 self.controller.remove_pointer()
 
-                if current_time - self.last_action_time > 0.9:
+                # Trigger only once per open-palm hold
+
+                if not self.open_palm_active:
+
+                    self.open_palm_active = True
 
                     self.controller.next_slide()
-                    self.last_action_time = current_time
-
-            # TWO FINGERS - POINTER
-
-            elif finger_pose == [1, 1, 0, 0]:
-
-                gesture = "Two Fingers"
-                action = "Moving Pointer"
-
-                self.previous_draw_point = None
-                self.drawing_active = False
-
-                self.controller.set_pointer(x, y)
-
-            # THREE FINGERS - ERASER
-
-            elif finger_pose == [1, 1, 1, 0]:
-
-                gesture = "Three Fingers"
-                action = "Erasing Annotations"
-
-                self.previous_draw_point = None
-                self.drawing_active = False
-
-                self.controller.erase_at((x, y))
-
-            # INDEX FINGER ONLY
-
-            elif finger_pose == [1, 0, 0, 0]:
-
-                # PREVIOUS SLIDE
-
-                if distance >= 40:
-
-                    gesture = "Index Finger + Thumb Apart"
-                    action = "Previous Slide"
-
-                    self.previous_draw_point = None
-                    self.drawing_active = False
-
-                    self.controller.remove_pointer()
-
-                    if current_time - self.last_action_time > 0.9:
-
-                        self.controller.previous_slide()
-                        self.last_action_time = current_time
-
-                # PINCH - DRAW
-
-                elif distance < 25:
-
-                    gesture = "Pinch"
-                    action = "Drawing on Slide"
-
-                    if not self.drawing_active:
-
-                        self.drawing_active = True
-
-                        self.previous_draw_point = (x, y)
-
-                    else:
-
-                        if self.previous_draw_point is not None:
-
-                            self.controller.draw_segment(
-                                self.previous_draw_point,
-                                (x, y)
-                            )
-
-                        self.previous_draw_point = (x, y)
-
-                    self.controller.remove_pointer()
-
-                else:
-
-                    gesture = "Index Finger"
-                    action = "No Action"
-
-                    self.previous_draw_point = None
-                    self.drawing_active = False
-
-                    self.controller.remove_pointer()
 
             else:
 
-                gesture = "Unrecognized Gesture"
-                action = "No Action"
+                self.open_palm_active = False
 
-                self.previous_draw_point = None
-                self.drawing_active = False
+                # ----------------------------------
+                # TWO FINGERS - POINTER
+                # ----------------------------------
 
-                self.controller.remove_pointer()
+                if finger_pose == [1, 1, 0, 0]:
+
+                    gesture = "Two Fingers"
+                    action = "Moving Pointer"
+
+                    self.previous_draw_point = None
+                    self.drawing_active = False
+
+                    self.previous_gesture_active = False
+
+                    self.controller.set_pointer(x, y)
+
+                # ----------------------------------
+                # THREE FINGERS - ERASER
+                # ----------------------------------
+
+                elif finger_pose == [1, 1, 1, 0]:
+
+                    gesture = "Three Fingers"
+                    action = "Erasing Annotations"
+
+                    self.previous_draw_point = None
+                    self.drawing_active = False
+
+                    self.previous_gesture_active = False
+
+                    self.controller.erase_at((x, y))
+
+                # ----------------------------------
+                # INDEX FINGER ONLY
+                # ----------------------------------
+
+                elif finger_pose == [1, 0, 0, 0]:
+
+                    # PREVIOUS SLIDE
+
+                    if distance >= 40:
+
+                        gesture = "Index + Thumb Apart"
+                        action = "Previous Slide"
+
+                        self.previous_draw_point = None
+                        self.drawing_active = False
+
+                        self.controller.remove_pointer()
+
+                        if not self.previous_gesture_active:
+
+                            self.previous_gesture_active = True
+
+                            self.controller.previous_slide()
+
+                    # PINCH - DRAW
+
+                    elif distance < 25:
+
+                        gesture = "Pinch"
+                        action = "Drawing on Slide"
+
+                        self.previous_gesture_active = False
+
+                        if not self.drawing_active:
+
+                            self.drawing_active = True
+                            self.previous_draw_point = (x, y)
+
+                        else:
+
+                            if self.previous_draw_point is not None:
+
+                                self.controller.draw_segment(
+                                    self.previous_draw_point,
+                                    (x, y)
+                                )
+
+                            self.previous_draw_point = (x, y)
+
+                        self.controller.remove_pointer()
+
+                    else:
+
+                        gesture = "Index Finger"
+                        action = "No Action"
+
+                        self.previous_gesture_active = False
+
+                        self.previous_draw_point = None
+                        self.drawing_active = False
+
+                        self.controller.remove_pointer()
+
+                else:
+
+                    gesture = "Unrecognized Gesture"
+                    action = "No Action"
+
+                    self.previous_gesture_active = False
+
+                    self.previous_draw_point = None
+                    self.drawing_active = False
+
+                    self.controller.remove_pointer()
 
         else:
+
+            self.open_palm_active = False
+            self.previous_gesture_active = False
 
             self.previous_draw_point = None
             self.drawing_active = False
@@ -693,7 +732,7 @@ class GestureProcessor(VideoProcessorBase):
             action
         )
 
-        # DISPLAY STATUS ON WEBCAM
+        # DISPLAY GESTURE AND ACTION ON WEBCAM
 
         self.draw_status_banner(
             frame,
@@ -713,7 +752,7 @@ def presentation_viewer(controller):
 
     state = controller.get_state()
 
-    # SUPPORT OLD AND NEW CONTROLLER STATE FORMATS
+    # SUPPORT OLD AND NEW CONTROLLER FORMATS
 
     if len(state) == 6:
 
@@ -726,9 +765,12 @@ def presentation_viewer(controller):
             action
         ) = state
 
-        cursor_mode = "pointer" if pointer is not None else "none"
+        cursor_mode = (
+            "pointer" if pointer is not None else "none"
+        )
+
         gesture = "Gesture detection"
-    
+
     elif len(state) == 8:
 
         (
@@ -831,6 +873,8 @@ def presentation_viewer(controller):
 
     pil_slide = Image.fromarray(rgb_slide)
 
+    # DISPLAY SLIDE
+
     st.image(
         pil_slide,
         width="stretch"
@@ -861,7 +905,7 @@ def presentation_viewer(controller):
 # SESSION STATE - VERSION RESET
 # --------------------------------------------------
 
-APP_VERSION = 3
+APP_VERSION = 4
 
 if (
     "app_version" not in st.session_state
@@ -948,7 +992,7 @@ with right_column:
     heading_box("Live Webcam")
 
     webrtc_streamer(
-        key="gesture-presentation-camera-v3",
+        key="gesture-presentation-camera-v4",
         mode=WebRtcMode.SENDRECV,
         video_processor_factory=lambda: GestureProcessor(
             controller
@@ -969,7 +1013,7 @@ with right_column:
     st.markdown("""
     **✋ Open Palm**
 
-    Show all five fingers to move to the next slide.
+    Show all five fingers clearly to move to the next slide.
 
     **☝️ Index Finger + Thumb Apart**
 
@@ -987,5 +1031,6 @@ with right_column:
 
     Move your hand to erase annotations using the larger eraser.
     """)
+
 
 
